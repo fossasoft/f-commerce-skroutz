@@ -1,0 +1,9 @@
+{
+  "name": "Skroutz",
+  "code": "skroutz",
+  "version": "1.0.0",
+  "author": "Fossasoft",
+  "link": "https://github.com/fossasoft/f-commerce-skroutz",
+  "description": "Product feed for Skroutz, with sizes, and Skroutz Analytics.",
+  "update": "github:fossasoft/f-commerce-skroutz"
+}

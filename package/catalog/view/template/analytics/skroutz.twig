@@ -1,0 +1,42 @@
+<script type="text/javascript">
+(function(a, b, c, d, e, f, g) {
+    a['SkroutzAnalyticsObject'] = e;
+    a[e] = a[e] || function() { (a[e].q = a[e].q || []).push(arguments); };
+    f = b.createElement(c);
+    f.async = true;
+    f.src = d;
+    g = b.getElementsByTagName(c)[0];
+    g.parentNode.insertBefore(f, g);
+})(window, document, 'script', 'https://skroutza.skroutz.gr/skroutza.min.js', 'skroutz_analytics');
+
+(function() {
+    var config = {{ config|json_encode(15) }};
+
+    skroutz_analytics('session', 'connect', config.account);
+
+    fc.onTrack(function(e) {
+        if (e.event != 'purchase') {
+            return;
+        }
+
+        skroutz_analytics('ecommerce', 'addOrder', {
+            order_id: String(e.order_id),
+            revenue: (e.value - (config.order.fee || 0)).toFixed(2),
+            shipping: Number(e.shipping).toFixed(2),
+            tax: Number(e.tax).toFixed(2),
+            paid_by: config.order.by || '',
+            paid_by_descr: config.order.name || ''
+        });
+
+        $.each(e.items, function(i, item) {
+            skroutz_analytics('ecommerce', 'addItem', {
+                order_id: String(e.order_id),
+                product_id: String(item[config.item] || item.product_id),
+                name: item.name,
+                price: Number(item.price).toFixed(2),
+                quantity: String(item.quantity)
+            });
+        });
+    });
+})();
+</script>
