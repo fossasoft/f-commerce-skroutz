@@ -26,25 +26,42 @@ class Skroutz extends \Fcommerce\System\Engine\Controller {
 		$file = DIR_CACHE . 'skroutz.' . (int)$this->config->get('config_store_id') . '.' . (int)$this->config->get('config_language_id') . '.xml';
 
 		if (!is_file($file) || filemtime($file) < time() - self::MINUTES * 60) {
+			// A customer who opens the feed may have other prices or taxes, so theirs is not kept for everyone
+			$own = $this->customer->isLogged() || isset($this->session->data['shipping_address']) || isset($this->session->data['payment_address']);
+
+			// One at a time: writing the feed of a big shop takes a while
+			$lock = fopen($file . '.lock', 'c');
+			$free = $lock && flock($lock, LOCK_EX | LOCK_NB);
+
+			if (is_file($file) && ($own || !$free)) {
+				$this->output((string)file_get_contents($file));
+
+				return null;
+			}
+
+			if (!$free) {
+				$this->response->addHeader('HTTP/1.1 503 Service Unavailable');
+				$this->response->addHeader('Retry-After: 120');
+				$this->response->addHeader('Content-Type: text/plain; charset=utf-8');
+				$this->response->setOutput('The feed is being written. Try again in two minutes.');
+
+				return null;
+			}
+
 			set_time_limit(600);
 
 			$xml = $this->build();
 
-			// A customer who opens the feed may have other prices or taxes, so theirs is not kept for everyone
-			if ($this->customer->isLogged() || isset($this->session->data['shipping_address']) || isset($this->session->data['payment_address'])) {
-				$this->output($xml);
-
-				return null;
-			}
-
 			// First under another name, so nobody reads half a file
 			$part = $file . '.' . bin2hex(random_bytes(4));
 
-			if (file_put_contents($part, $xml) !== strlen($xml) || !rename($part, $file)) {
+			if ($own || file_put_contents($part, $xml) !== strlen($xml) || !rename($part, $file)) {
 				$this->output($xml);
 
 				return null;
 			}
+
+			flock($lock, LOCK_UN);
 		}
 
 		$this->output((string)file_get_contents($file));
@@ -101,8 +118,15 @@ class Skroutz extends \Fcommerce\System\Engine\Controller {
 			$sizes = $model->getSizes($chunk, (array)$this->config->get('feed_skroutz_size'));
 			$attributes = $model->getAttributes($chunk);
 
+			// f-commerce 2.14 reads many products at once
+			$products = isset($this->model_catalog_product->getProductsByIds) ? $this->model_catalog_product->getProductsByIds($chunk) : null;
+
+			if (isset($this->model_catalog_product->preloadMainCategories)) {
+				$this->model_catalog_product->preloadMainCategories($chunk);
+			}
+
 			foreach ($chunk as $product_id) {
-				$product_info = $this->model_catalog_product->getProduct($product_id);
+				$product_info = $products === null ? $this->model_catalog_product->getProduct($product_id) : ($products[$product_id] ?? []);
 
 				if ($product_info) {
 					$xml .= $this->product($product_info, $stocks[$product_id], $times, $codes[$product_id] ?? [], $images[$product_id] ?? [], $sizes[$product_id] ?? [], $attributes[$product_id] ?? [], $brands[(int)$product_info['manufacturer_id']] ?? '', $kilo);
